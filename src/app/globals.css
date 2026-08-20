@@ -1,0 +1,415 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Instrument+Serif:ital@0;1&display=swap');
+@import "tailwindcss";
+
+:root {
+  --bg-page: #ECEDEE;
+  --bg-surface: #F4F5F5;
+  --bg-card: #FFFFFF;
+  --bg-dark: #171719;
+  --text-primary: #232427;
+  --text-secondary: #55575c;
+  --text-muted: #8a8c91;
+  --text-on-dark: #FFFFFF;
+  --accent: #E34A32;
+  --accent-light: #F05A3C;
+  --accent-dark: #C93A24;
+  --border-light: rgba(0, 0, 0, 0.05);
+  --border-card: rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 10px 22px -12px rgba(35, 36, 39, 0.25);
+  --shadow-md: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 14px 30px -18px rgba(35, 36, 39, 0.25);
+  --shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 20px 44px -24px rgba(35, 36, 39, 0.3);
+  --shadow-glow: 0 14px 28px -12px rgba(23, 23, 25, 0.75);
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+  --radius-xl: 36px;
+  --radius-full: 9999px;
+  --font-main: 'Inter', system-ui, sans-serif;
+  --font-serif-accent: 'Instrument Serif', Georgia, serif;
+}
+
+@theme {
+  --color-bg-page: #ECEDEE;
+  --color-bg-surface: #F4F5F5;
+  --color-bg-card: #FFFFFF;
+  --color-bg-dark: #171719;
+  --color-text-primary: #232427;
+  --color-text-secondary: #55575c;
+  --color-text-muted: #8a8c91;
+  --color-text-on-dark: #FFFFFF;
+  --color-accent: #E34A32;
+  --color-accent-light: #F05A3C;
+  --color-accent-dark: #C93A24;
+}
+
+@layer base {
+  * {
+    scrollbar-color: var(--accent) transparent;
+  }
+
+  body {
+    background-color: var(--bg-page);
+    color: var(--text-primary);
+    font-family: var(--font-main);
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.035em;
+    font-weight: 600;
+    line-height: 1.1;
+    text-transform: none;
+  }
+
+  h1 {
+    font-size: clamp(2.5rem, 6vw, 4.5rem);
+  }
+
+  h2 {
+    font-size: clamp(2rem, 4vw, 3rem);
+  }
+
+  h3 {
+    font-size: clamp(1.25rem, 2vw, 1.5rem);
+  }
+
+  .font-serif-accent {
+    font-family: var(--font-serif-accent);
+    font-weight: 400;
+    font-style: italic;
+  }
+}
+
+@layer components {
+
+  /* Card base — used throughout the app */
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    transition: box-shadow 0.3s ease, transform 0.3s ease;
+  }
+
+  .card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 24px 44px -18px rgba(35, 36, 39, 0.3);
+  }
+
+  /* Pill button — primary CTA */
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-full);
+    background: var(--bg-dark);
+    color: var(--text-on-dark);
+    font-weight: 500;
+    padding: 0.75rem 1.5rem;
+    font-size: 0.875rem;
+    transition: all 0.3s ease;
+    box-shadow: var(--shadow-glow);
+  }
+
+  .btn-primary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.3) inset, 0 20px 34px -12px rgba(23, 23, 25, 0.85);
+  }
+
+  /* Pill button — secondary CTA */
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-full);
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    background: rgba(255, 255, 255, 0.9);
+    color: var(--text-primary);
+    font-weight: 500;
+    padding: 0.75rem 1.5rem;
+    font-size: 0.875rem;
+    transition: all 0.3s ease;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .btn-secondary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 16px 30px -12px rgba(35, 36, 39, 0.35);
+  }
+
+  /* Scroll reveal — replaces GSAP animations */
+  [data-reveal] {
+    opacity: 0;
+    transform: translateY(16px);
+    transition: all 0.7s ease;
+  }
+
+  [data-reveal].reveal-visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Hero rise-in */
+  [data-rise] {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  [data-rise].animate {
+    opacity: 1;
+    transform: translateY(0);
+    transition: all 0.7s ease;
+  }
+
+  /* Container — consistent max width */
+  .page-container {
+    max-width: 1440px;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  @media (min-width: 640px) {
+    .page-container {
+      padding-left: 1rem;
+      padding-right: 1rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .page-container {
+      padding-left: 2rem;
+      padding-right: 2rem;
+    }
+  }
+
+  /* Floating auth button */
+  .floating-auth {
+    position: fixed;
+    bottom: 2rem;
+    right: 2rem;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.75rem;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--accent);
+  border-radius: 4px;
+}
+
+/* Shimmer skeleton animation */
+@keyframes shimmer {
+  0% {
+    background-position: -468px 0;
+  }
+
+  100% {
+    background-position: 468px 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(to right, var(--bg-surface) 8%, var(--border-light) 18%, var(--bg-surface) 33%);
+  background-size: 800px 104px;
+  animation: shimmer 1.5s linear infinite;
+  opacity: 0.5;
+  border-radius: var(--radius-sm);
+}
+
+.fade-in {
+  animation: fadeIn 0.8s ease forwards;
+}
+
+.slide-up {
+  animation: slideUp 0.8s ease forwards;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(30px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes marquee {
+  0% {
+    transform: translateX(0);
+  }
+
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation: marquee 30s linear infinite;
+}
+
+/* Status badge variants */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: var(--radius-full);
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.badge-pending {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+.badge-in-escrow {
+  background: #DBEAFE;
+  color: #1E40AF;
+}
+
+.badge-completed {
+  background: #D1FAE5;
+  color: #065F46;
+}
+
+.badge-disputed {
+  background: #FEE2E2;
+  color: #991B1B;
+}
+
+.badge-released {
+  background: #D1FAE5;
+  color: #065F46;
+}
+
+.badge-refunded {
+  background: #DBEAFE;
+  color: #1E40AF;
+}
+/* ── Animated mesh-gradient drift (landing hero) ── */
+@keyframes meshDrift {
+  0%   { transform: translate3d(0, 0, 0) scale(1); }
+  50%  { transform: translate3d(40px, -30px, 0) scale(1.15); }
+  100% { transform: translate3d(-30px, 24px, 0) scale(0.95); }
+}
+
+.mesh-blob {
+  animation: meshDrift 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.mesh-blob-slow {
+  animation: meshDrift 22s ease-in-out infinite alternate-reverse;
+  will-change: transform;
+}
+
+/* ── Toast slide-in ── */
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.toast-in {
+  animation: toastIn 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+}
+
+/* ── Landing dark theme (scoped to the marketing page) ── */
+.landing-dark .bg-\[\#F4F5F5\] { background-color: #141518; }
+.landing-dark .bg-\[\#F7F7F5\] { background-color: #181a1e; }
+.landing-dark .bg-white { background-color: #1e2025; }
+.landing-dark .bg-white\/80,
+.landing-dark .bg-white\/90,
+.landing-dark .bg-white\/85 { background-color: rgba(30, 32, 37, 0.92); }
+.landing-dark .text-\[\#232427\] { color: #edeef1; }
+.landing-dark .text-\[\#55575c\] { color: #b6bac2; }
+.landing-dark .text-\[\#8a8c91\] { color: #848992; }
+.landing-dark .border-black\/5,
+.landing-dark .border-black\/10 { border-color: rgba(255, 255, 255, 0.08); }
+.landing-dark .border-white,
+.landing-dark .border-white\/80 { border-color: rgba(255, 255, 255, 0.06); }
+.landing-dark .shadow-\[0_1px_0_rgba\(255\,255\,255\,0\.9\)_inset\,0_20px_60px_-30px_rgba\(35\,36\,39\,0\.25\)\],
+.landing-dark .shadow-\[0_1px_0_rgba\(255\,255\,255\,0\.9\)_inset\,0_14px_28px_-12px_rgba\(23\,23\,25\,0\.75\)\] {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -30px rgba(0, 0, 0, 0.7);
+}
+
+/* ── Press-state micro-interaction ── */
+.pressable {
+  transition: transform 0.15s ease, box-shadow 0.3s ease, background-color 0.2s ease;
+}
+
+.pressable:active {
+  transform: scale(0.97);
+}
+
+/* ── Toast auto-dismiss progress ── */
+@keyframes toastProgress {
+  from { width: 100%; }
+  to   { width: 0%; }
+}
+
+.toast-progress {
+  animation: toastProgress 5s linear forwards;
+}
+
+/* ── Print: receipt-only output ── */
+@media print {
+  aside, header, nav, .no-print, .sidebar-bg,
+  .lg\:pl-64 > div > div { display: none !important; }
+  body { background: #fff !important; }
+  main { padding: 0 !important; margin: 0 !important; }
+  .max-w-2xl { max-width: 100% !important; }
+  .shadow-md, .shadow-sm { box-shadow: none !important; }
+}
+
+/* ── Reduced motion: respect OS setting ── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Contrast safety net: bump muted text one step on dark surfaces ── */
+.text-\[\#8a8c91\] {
+  color: #73767d;
+}
+.bg-\[\#ECEDEE\] .text-\[\#8a8c91\] {
+  color: #5f636a;
+}
+.landing-dark .text-\[\#8a8c91\] { color: #848992; }

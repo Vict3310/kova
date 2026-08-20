@@ -1,0 +1,12 @@
+{
+  "name": "safetrade",
+  "runtime": "nodejs",
+  "buildCommand": "npm install && npm run build",
+  "startCommand": "npm start",
+  "port": 3000,
+  "resources": {
+    "cpuCores": 0.5,
+    "ram": 1024,
+    "storage": 4000
+  }
+}

@@ -1,0 +1,17 @@
+# KOVA (SafeTrade) Robots.txt
+# Controls search engine crawler access
+
+User-agent: *
+Allow: /
+
+# Public pages - fully indexable
+Disallow: 
+
+# Sensitive areas - block from search engines
+Disallow: /dashboard/*
+Disallow: /admin/*
+Disallow: /deal/*
+Disallow: /api/*
+
+# Sitemap location
+Sitemap: https://kova.com/sitemap.xml

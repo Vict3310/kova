@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "forge_extension": {
+      "url": "http://localhost:47504/mcp"
+    },
+    "supabase": {
+      "type": "http",
+      "url": "https://mcp.supabase.com/mcp?project_ref=piwijsigmbimqlcqdgkr&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching"
+    }
+  }
+}

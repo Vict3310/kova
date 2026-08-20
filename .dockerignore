@@ -1,0 +1,35 @@
+# Dependencies - will be reinstalled during build
+node_modules
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build output - will be regenerated during build
+.next
+out
+build
+
+# Environment files - injected at runtime via QuikDB dashboard
+.env
+.env.*
+!.env.example
+
+# Version control
+.git
+.gitignore
+
+# Editor/OS junk
+.DS_Store
+*.pem
+.vscode
+.idea
+
+# Dev/debug artifacts
+coverage
+scratch
+*.tsbuildinfo
+
+# Large docs not needed in container
+docs
+SHIPPING_PLAN.md
+checklist.md
