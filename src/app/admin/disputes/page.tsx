@@ -1,3 +1,5 @@
+import { buildAgentAuthHeader } from '@/lib/admin-signing';
+
 "use client";
 
 import { useState, useEffect } from "react";
@@ -60,13 +62,10 @@ export default function AdminDisputes() {
   const loadAdminData = async () => {
     if (!account) { setCheckingRole(false); return; }
     try {
-      const nonce = crypto.randomUUID();
-      const timestamp = Date.now();
-      const message = `KOVA_ADMIN_DISPUTES:${timestamp}:${nonce}`;
-      const signature = await account.signMessage({ message });
+      const header = await buildAgentAuthHeader(account, 'KOVA_ADMIN_DISPUTES', 'GET', '/api/admin/disputes');
       const res = await fetch('/api/admin/disputes', {
         method: 'GET',
-        headers: { 'x-agent-auth': JSON.stringify({ wallet: account.address, signature, message }) },
+        headers: { 'x-agent-auth': header },
       });
       const json = await res.json();
       if (!res.ok) return;
@@ -141,10 +140,6 @@ export default function AdminDisputes() {
 
   const resolveDispute = async (status: "Released" | "Refunded") => {
     if (!selectedDispute || !account) return;
-    const message = `KOVA_ADMIN_RESOLVE:${Date.now()}:${crypto.randomUUID()}`;
-    let signature: string;
-    try { signature = await account.signMessage({ message }); }
-    catch { showToast('Signature rejected.', 'error'); return; }
     const deal = selectedDispute.deals;
     if (deal.blockchain_deal_id) {
       const contract = getContract({ client, address: SAFETRADE_CONTRACT_ADDRESS, chain: celo, abi: SAFETRADE_ABI });
@@ -153,10 +148,15 @@ export default function AdminDisputes() {
       try { await sendTransaction(transaction); } catch { showToast('On-chain transaction failed.', 'error'); return; }
     }
     const winnerId = status === 'Released' ? deal.vendor_id : selectedDispute.raised_by;
+    // SECURITY: signature is bound to the exact request body via the nonce
+    const body = JSON.stringify({ disputeId: selectedDispute.id, dealId: deal.id, status, adminNotes, winnerId });
+    let header: string;
+    try { header = await buildAgentAuthHeader(account, 'KOVA_ADMIN_RESOLVE', 'POST', '/api/admin/resolve-dispute', body); }
+    catch { showToast('Signature rejected.', 'error'); return; }
     const res = await fetch('/api/admin/resolve-dispute', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-agent-auth': JSON.stringify({ wallet: account.address, signature, message }) },
-      body: JSON.stringify({ disputeId: selectedDispute.id, dealId: deal.id, status, adminNotes, winnerId }),
+      headers: { 'Content-Type': 'application/json', 'x-agent-auth': header },
+      body,
     });
     const result = await res.json();
     if (result.success) {

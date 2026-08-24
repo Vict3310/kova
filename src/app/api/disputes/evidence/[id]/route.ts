@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 /**
  * DELETE /api/disputes/evidence/[id]
  *
@@ -68,7 +70,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     return NextResponse.json({ error: 'Invalid evidence id' }, { status: 400 });
   }
 
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'verify-admin');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });

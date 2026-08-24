@@ -6,78 +6,29 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySignature } from 'thirdweb/auth';
-import { supabaseAdmin } from '@/lib/supabase';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { NotificationService } from '@/lib/notifications';
-import { client } from '@/lib/thirdweb';
+import { verifyAdminAuth } from '@/lib/admin-auth';
+import { getClientIp } from '@/lib/request';
 
 const VALID_CHANNEL_TYPES = ['email', 'whatsapp', 'telegram', 'discord'];
 
-/**
- * Verify admin caller via x-agent-auth header.
- */
-async function verifyAdminCaller(req: NextRequest): Promise<{ authorized: boolean; wallet?: string; reason?: string }> {
-  const authHeader = req.headers.get('x-agent-auth');
-  if (!authHeader) {
-    return { authorized: false, reason: 'Missing x-agent-auth header' };
-  }
-
-  let authData: { wallet?: string; signature?: string; message?: string };
-  try {
-    authData = JSON.parse(authHeader);
-  } catch {
-    return { authorized: false, reason: 'Invalid JSON in x-agent-auth header' };
-  }
-
-  const { wallet, signature, message } = authData;
-  if (!wallet || !signature || !message) {
-    return { authorized: false, reason: 'Missing wallet, signature, or message' };
-  }
-
-  // Message format: NOTIFY_SEND:${timestamp}
-  const messageParts = message.split(':');
-  if (messageParts[0] !== 'NOTIFY_SEND') {
-    return { authorized: false, reason: 'Invalid message prefix' };
-  }
-  const timestamp = parseInt(messageParts[1], 10);
-  if (isNaN(timestamp) || Date.now() - timestamp > 5 * 60 * 1000) {
-    return { authorized: false, reason: 'Signature expired' };
-  }
-
-  const isValid = await verifySignature({ client, address: wallet.toLowerCase(), signature, message });
-  if (!isValid) {
-    return { authorized: false, reason: 'Invalid signature' };
-  }
-
-  // Double-check role in DB
-  const { data: profile } = await supabaseAdmin!
-    .from('profiles')
-    .select('role')
-    .eq('wallet_address', wallet.toLowerCase())
-    .maybeSingle();
-
-  if (!profile || profile.role !== 'admin') {
-    return { authorized: false, reason: 'Wallet is not an admin' };
-  }
-
-  return { authorized: true, wallet };
-}
-
 export async function POST(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'notify-send');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  const { authorized, reason } = await verifyAdminCaller(req);
-  if (!authorized) {
-    return NextResponse.json({ error: `Unauthorized: ${reason || 'Admin authentication required'}` }, { status: 403 });
+  // SECURITY: read raw body first so the signature can be bound to it
+  const rawBody = await req.text();
+  const { authorized, wallet: callerWallet } = await verifyAdminAuth(req, { prefix: 'NOTIFY_SEND', rawBody });
+  if (!authorized || !callerWallet) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
 
   try {
-    const { to, type, channel, data } = await req.json();
+    const { to, type, channel, data } = JSON.parse(rawBody);
 
     // ── 1. INPUT VALIDATION ─────────────────────────────────────────────
     if (!to || !type) {

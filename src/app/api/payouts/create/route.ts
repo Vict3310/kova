@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { consumeNonce, isSignedMessageExpired, parseSignedMessage } from '@/lib/security';
 import { encryptPii } from '@/lib/pii';
+import { client } from '@/lib/thirdweb';
+import { getClientIp } from '@/lib/request';
 
 const MAX_PAYOUT_NAIRA = 10_000_000; // ₦10M per payout
 const MIN_PAYOUT_NAIRA = 1_000;      // ₦1,000 minimum
@@ -14,7 +16,7 @@ function isValidDecimal(value: unknown, min: number, max: number): boolean {
 }
 
 export async function POST(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'payout-create');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded. Max 5 payouts per hour.' }, { status: 429 });
@@ -55,9 +57,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Signature expired' }, { status: 401 });
     }
 
-    const isValid = await verifySignature({ address: wallet.toLowerCase(), signature, message });
+    const isValid = await verifySignature({
+      client,
+      address: wallet.toLowerCase(),
+      signature,
+      message,
+    });
     if (!isValid) {
       return NextResponse.json({ error: 'Invalid signature: wallet ownership verification failed' }, { status: 401 });
+    }
+
+    // ── 2b. PER-WALLET RATE LIMIT (wallet is verified by signature) ─────
+    const walletRateCheck = await checkRateLimit(`wallet:${wallet.toLowerCase()}`, 'payout-create');
+    if (!walletRateCheck.allowed) {
+      return NextResponse.json({ error: 'Rate limit exceeded for this wallet.' }, { status: 429 });
     }
 
     // P0.2: NONCE REPLAY PROTECTION

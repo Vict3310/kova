@@ -24,6 +24,21 @@ interface RateLimitEntry {
 // In-memory fallback (used when Redis is unavailable or during local development)
 const limits = new Map<string, RateLimitEntry>();
 
+// SECURITY/DoS: cap the fallback map so header-rotation floods can't grow it
+// without bound. Map preserves insertion order, so evicting the first key is FIFO.
+const MAX_RATE_LIMIT_ENTRIES = 10_000;
+
+function trackEntry(key: string, entry: RateLimitEntry): void {
+  // Re-insert to mark most-recently-used
+  limits.delete(key);
+  limits.set(key, entry);
+  while (limits.size > MAX_RATE_LIMIT_ENTRIES) {
+    const oldest = limits.keys().next().value;
+    if (oldest === undefined) break;
+    limits.delete(oldest);
+  }
+}
+
 // Cleanup expired entries every 60 seconds
 setInterval(() => {
   const now = Date.now();
@@ -166,7 +181,7 @@ export async function checkRateLimit(
 
   if (!existing || now > existing.resetTime) {
     // New window
-    limits.set(identifier, {
+    trackEntry(identifier, {
       count: 1,
       resetTime: now + config.windowMs,
     });
@@ -190,6 +205,7 @@ export async function checkRateLimit(
 
   // Increment counter
   existing.count++;
+  trackEntry(identifier, existing);
   return {
     allowed: true,
     remaining: config.maxRequests - existing.count,

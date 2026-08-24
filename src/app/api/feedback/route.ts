@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySignature } from 'thirdweb/auth';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -9,7 +11,7 @@ const ETH_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 const ALLOWED_CATEGORIES = new Set(['Bug', 'Feature', 'Support']);
 
 export async function POST(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'feedback-submit');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded. Try again later.' }, { status: 429 });

@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySignature } from 'thirdweb/auth';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -37,7 +39,7 @@ const ALLOWED_CATEGORIES = new Set([
 
 // ── GET: list/search/filter deals ─────────────────────────────────────────
 async function handleGET(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   await checkRateLimit(clientIp, 'default');
 
   try {
@@ -115,7 +117,7 @@ async function handleGET(req: NextRequest) {
 
 // ── POST: create a deal listing ──────────────────────────────────────────
 async function handlePOST(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'deal-create');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded. Try again later.' }, { status: 429 });

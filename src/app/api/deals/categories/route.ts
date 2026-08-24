@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -12,7 +14,7 @@ const DEFAULT_CATEGORIES = [
 ];
 
 export async function GET(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   await checkRateLimit(clientIp, 'default');
 
   try {

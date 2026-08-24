@@ -13,8 +13,12 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { NotificationService } from '@/lib/notifications';
 import { processWebhookQueue } from '@/app/api/webhooks/deal-status/route';
 import { constantTimeCompareStrings } from '@/lib/security';
+import { readContract, getContract } from 'thirdweb';
+import { client } from '@/lib/thirdweb';
+import { SAFETRADE_CONTRACT_ADDRESS, SAFETRADE_ABI, DealStatus } from '@/lib/contracts';
 
 // ── Configuration ──────────────────────────────────────────────────────
 const CRON_SECRET = process.env.CRON_SECRET;
@@ -174,13 +178,108 @@ async function checkUnfundedHighValueDeals(): Promise<string[]> {
 /**
  * Send alerts via logging (WhatsApp/Email would require configured services).
  */
+/**
+ * Chain ↔ DB reconciliation: compare the escrow contract's on-chain status
+ * against the database for recently-updated deals with blockchain IDs.
+ * Divergence means a missed/incorrect status write — the highest-severity
+ * integrity alert this system can produce.
+ */
+async function reconcileChainVsDb(): Promise<string[]> {
+    const alerts: string[] = [];
+    try {
+        const { data: deals, error } = await supabaseAdmin!
+            .from('deals')
+            .select('id, safe_link_id, status, blockchain_deal_id')
+            .not('blockchain_deal_id', 'is', null)
+            .gte('updated_at', new Date(Date.now() - 24 * 3600_000).toISOString())
+            .order('updated_at', { ascending: false })
+            .limit(25);
+
+        if (error) {
+            console.error('[CronMonitor] Reconciliation query failed:', error);
+            return [`Reconciliation query failed: ${error.message}`];
+        }
+        if (!deals?.length) return alerts;
+
+        const contract = getContract({
+            client,
+            address: SAFETRADE_CONTRACT_ADDRESS,
+            chain: (await import('thirdweb/chains')).celo,
+            abi: SAFETRADE_ABI,
+        });
+        const CHAIN_STATUS_NAMES: Record<number, string> = {
+            [DealStatus.Created]: 'Created',
+            [DealStatus.Funded]: 'Funded',
+            [DealStatus.Released]: 'Released',
+            [DealStatus.Disputed]: 'Disputed',
+            [DealStatus.Resolved]: 'Resolved',
+            [DealStatus.Refunded]: 'Refunded',
+            [DealStatus.Vetoed]: 'Vetoed',
+        };
+
+        for (const deal of deals) {
+            try {
+                const onChain = await readContract({
+                    contract,
+                    method: "getDeal",
+                    params: [BigInt(deal.blockchain_deal_id as number)],
+                }) as { status: bigint | number };
+
+                const chainStatus = Number(onChain.status);
+                const chainName = CHAIN_STATUS_NAMES[chainStatus] ?? `Unknown(${chainStatus})`;
+                if (deal.status !== chainName && !(chainName === 'Created' && deal.status === 'Pending')) {
+                    alerts.push(
+                        `⚠️ STATE DIVERGENCE deal ${deal.safe_link_id}: DB='${deal.status}' but CHAIN='${chainName}'. ` +
+                        `Investigate immediately — funds state is inconsistent.`
+                    );
+                }
+            } catch (readErr) {
+                // Missing on-chain deal or RPC hiccup — flag but don't crash the cron
+                console.error(`[CronMonitor] Chain read failed for deal ${deal.safe_link_id}:`, readErr);
+            }
+        }
+    } catch (err) {
+        console.error('[CronMonitor] Reconciliation error:', err);
+        alerts.push(`Reconciliation job errored: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return alerts;
+}
+
 async function sendAlerts(alerts: string[]): Promise<void> {
     if (alerts.length === 0) return;
 
     const alertMessage = alerts.slice(0, 3).join('\n\n');
 
-    // Log alerts (in production, send via email/WhatsApp)
+    // Always log locally so alerts survive notification-channel outages
     console.error('[CronMonitor] ALERTS:', alertMessage);
+
+    // Deliver via the notification service when an admin email is configured
+    const adminEmail = process.env.ADMIN_ALERT_EMAIL;
+    if (adminEmail) {
+        await NotificationService.send({
+            channel: 'email',
+            to: adminEmail,
+            template: 'security.alert',
+            data: { subject: 'SafeTrade Monitor Alerts', body: alertMessage },
+            priority: 'high',
+        }).then((result) => {
+            if (!result.success) console.error('[CronMonitor] Alert email failed:', result.error);
+        }).catch((err) => console.error('[CronMonitor] Alert email error:', err));
+    }
+
+    // Optional Telegram escalation for faster on-call response
+    const telegramChatId = process.env.ADMIN_ALERT_TELEGRAM_CHAT_ID;
+    if (telegramChatId) {
+        NotificationService.send({
+            channel: 'telegram',
+            to: telegramChatId,
+            template: 'security.alert',
+            data: { subject: 'SafeTrade Monitor', body: alertMessage },
+            priority: 'critical',
+        }).then((result) => {
+            if (!result.success) console.error('[CronMonitor] Telegram alert failed:', result.error);
+        }).catch((err) => console.error('[CronMonitor] Telegram alert error:', err));
+    }
 }
 
 /**
@@ -212,6 +311,23 @@ export async function POST(req: NextRequest) {
         const unfundedAlerts = await checkUnfundedHighValueDeals();
         if (unfundedAlerts.length > 0) {
             allAlerts.push(...unfundedAlerts);
+        }
+
+        // ── 3b. Chain ↔ DB state reconciliation ─────────────────────────
+        const reconcileAlerts = await reconcileChainVsDb();
+        if (reconcileAlerts.length > 0) {
+            allAlerts.push(...reconcileAlerts);
+            await supabaseAdmin!
+                .from('transaction_logs')
+                .insert({
+                    metadata: {
+                        type: 'SECURITY_EVENT',
+                        event: 'chain_db_divergence',
+                        severity: 'error',
+                        divergences: reconcileAlerts,
+                        detected_at: new Date().toISOString(),
+                    },
+                });
         }
 
         // ── 4. Process pending webhook deliveries (P1.5) ─────────────────

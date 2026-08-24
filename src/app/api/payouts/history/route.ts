@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySignature } from 'thirdweb/auth';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -16,7 +18,7 @@ import { checkRateLimit } from '@/lib/rate-limit';
  */
 export async function GET(req: NextRequest) {
   try {
-    const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    const clientIp = getClientIp(req);
     await checkRateLimit(clientIp, 'default');
 
     const authWallet = req.headers.get('x-wallet')?.toLowerCase();

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { constantTimeCompareStrings } from '@/lib/security';
+import { constantTimeCompareStrings, logSecurityEvent } from '@/lib/security';
 import { NotificationService } from '@/lib/notifications';
 import { getFailSafeMessage, isFailSafeEnabled } from '@/lib/failsafe';
 import { assertDealTransition } from '@/lib/escrow';
@@ -109,6 +109,13 @@ export async function POST(req: NextRequest) {
         console.error(`[Paystack] Underpayment for deal ${dealId}: paid=${paidAmount}, expected=${expectedAmountKobo} kobo`);
         return NextResponse.json({ error: 'Underpayment' }, { status: 400 });
       }
+      if (paidAmount > expectedAmountKobo) {
+        // SECURITY: overpayment may indicate tampering, currency mixups, or
+        // a stale deal price — surface it for investigation instead of
+        // silently accepting the mismatch.
+        console.error(`[Paystack] OVERPAYMENT for deal ${dealId}: paid=${paidAmount}, expected=${expectedAmountKobo} kobo — flagging for review`);
+        await logSecurityEvent(supabaseAdmin, 'paystack_overpayment', { dealId, reference, paidAmount, expectedAmountKobo }, { dealId, severity: 'warn' });
+      }
 
       // 3b. STATE MACHINE: Pending → Funded only
       assertDealTransition(deal.status, 'Funded');
@@ -161,12 +168,23 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // 5. Record this reference as processed — prevents replay
-      await supabaseAdmin.from('processed_payments').insert({
+      // 5. Record this reference as processed — prevents replay.
+      // The UNIQUE(reference) constraint makes this the authoritative
+      // idempotency gate; a duplicate insert (23505) means a concurrent
+      // delivery already processed this reference.
+      const { error: processInsertError } = await supabaseAdmin.from('processed_payments').insert({
         reference,
         deal_id: dealId,
         amount_kobo: paidAmount,
       });
+      if (processInsertError) {
+        const code = (processInsertError as { code?: string }).code;
+        if (code === '23505' || processInsertError.message?.includes('duplicate')) {
+          console.warn(`[Paystack] Concurrent duplicate for reference ${reference} — ignoring`);
+        } else {
+          console.error('[Paystack] Failed to record processed payment:', processInsertError);
+        }
+      }
     }
   }
 

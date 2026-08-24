@@ -68,6 +68,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid signature: wallet ownership verification failed' }, { status: 401 });
     }
 
+    // ── 3b. PER-WALLET RATE LIMIT (wallet is verified by signature) ─────
+    const walletRateCheck = await checkRateLimit(`wallet:${wallet.toLowerCase()}`, 'dispute-evidence');
+    if (!walletRateCheck.allowed) {
+      return NextResponse.json({ error: 'Rate limit exceeded for this wallet. Try again later.' }, { status: 429 });
+    }
+
     // P0.2: NONCE REPLAY PROTECTION
     const nonceResult = await consumeNonce(supabaseAdmin, parsed.nonce);
     if (!nonceResult.ok) {

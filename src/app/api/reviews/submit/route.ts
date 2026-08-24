@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySignature } from 'thirdweb/auth';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -13,7 +15,7 @@ function isValidDecimal(value: unknown, min: number, max: number): boolean {
 }
 
 export async function POST(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'default');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });

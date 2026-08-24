@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySignature } from 'thirdweb/auth';
 import { supabaseAdmin } from '@/lib/supabase';
@@ -13,7 +15,7 @@ const ETH_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
  * Replaces the client-side anon Supabase reads that return nothing under RLS.
  */
 export async function GET(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'default');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });

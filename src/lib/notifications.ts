@@ -48,6 +48,10 @@ function interpolate(template: string, data: Record<string, unknown>): string {
 }
 
 const TEMPLATES: Record<string, { subject: string; body: string }> = {
+    'security.alert': {
+        subject: '🚨 {{subject}}',
+        body: `{{body}}`,
+    },
     'deal.status_changed': {
         subject: 'Deal Status Updated',
         body: `Your deal {{dealId}} has changed status from {{oldStatus}} to {{newStatus}}.\n\nItem: {{itemName}}\nAmount: ₦{{price}}`,

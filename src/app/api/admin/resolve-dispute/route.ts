@@ -1,66 +1,34 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySignature } from 'thirdweb/auth';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { consumeNonce } from '@/lib/security';
-import { client } from '@/lib/thirdweb';
+import { verifyAdminAuth } from '@/lib/admin-auth';
 import { NotificationService } from '@/lib/notifications';
 import { assertDealTransition } from '@/lib/escrow';
 
-async function verifyAdminCaller(req: NextRequest): Promise<{ authorized: boolean }> {
-  const authHeader = req.headers.get('x-agent-auth');
-  if (!authHeader) return { authorized: false };
-
-  let authData: { wallet?: string; signature?: string; message?: string };
-  try {
-    authData = JSON.parse(authHeader);
-  } catch {
-    return { authorized: false };
-  }
-
-  const { wallet, signature, message } = authData;
-  if (!wallet || !signature || !message) return { authorized: false };
-
-  // Message must be: KOVA_ADMIN_RESOLVE:${timestamp}:${nonce}
-  const parts = message.split(':');
-  if (parts[0] !== 'KOVA_ADMIN_RESOLVE') return { authorized: false };
-  const ts = parseInt(parts[1], 10);
-  if (isNaN(ts) || Date.now() - ts > 5 * 60 * 1000) return { authorized: false };
-  const nonce = parts.slice(2).join(':');
-  if (!nonce) return { authorized: false };
-
-  const isValid = await verifySignature({ client, address: wallet, signature, message });
-  if (!isValid) return { authorized: false };
-
-  // P0.2: NONCE REPLAY PROTECTION
-  const nonceResult = await consumeNonce(supabaseAdmin, nonce);
-  if (!nonceResult.ok) return { authorized: false };
-
-  // Double-check role in DB
-  const { data: profile, error: profileError } = await supabaseAdmin!
-    .from('profiles')
-    .select('role')
-    .eq('wallet_address', wallet.toLowerCase())
-    .maybeSingle();
-
-  if (profileError) return { authorized: false };
-  return { authorized: profile?.role === 'admin' };
-}
-
 export async function POST(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'verify-admin');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });
   }
 
-  const { authorized } = await verifyAdminCaller(req);
+  // SECURITY: read the raw body FIRST so the signature can be bound to it
+  const rawBody = await req.text();
+  const { authorized, wallet } = await verifyAdminAuth(req, { prefix: 'KOVA_ADMIN_RESOLVE', rawBody });
   if (!authorized) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
 
+  // Per-wallet rate limit (wallet is verified by signature — cannot be spoofed)
+  const walletRateCheck = await checkRateLimit(`wallet:${wallet}`, 'resolve-dispute');
+  if (!walletRateCheck.allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded for this wallet.' }, { status: 429 });
+  }
+
   try {
-    const { disputeId, dealId, status, adminNotes, winnerId } = await req.json();
+    const { disputeId, dealId, status, adminNotes, winnerId } = JSON.parse(rawBody);
 
     if (!disputeId || !dealId || !['Released', 'Refunded'].includes(status)) {
       return NextResponse.json({ error: 'Missing or invalid fields' }, { status: 400 });

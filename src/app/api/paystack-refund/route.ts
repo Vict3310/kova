@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 /**
  * Automated Refund Tracking & CELO Refund Execution
  *
@@ -42,7 +44,7 @@ interface RefundStatus {
 export async function POST(req: NextRequest) {
     try {
         // Rate limit
-        const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+        const clientIp = getClientIp(req);
         const rateCheck = await checkRateLimit(clientIp, 'paystack-webhook');
         if (!rateCheck.allowed) {
             return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });

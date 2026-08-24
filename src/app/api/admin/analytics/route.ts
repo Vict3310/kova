@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 /**
  * GET /api/admin/analytics
  *
@@ -7,70 +9,9 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySignature } from 'thirdweb/auth';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { consumeNonce } from '@/lib/security';
-import { client } from '@/lib/thirdweb';
-
-/**
- * Verify admin caller via x-agent-auth header.
- */
-async function verifyAdminCaller(req: NextRequest): Promise<{ authorized: boolean; wallet?: string; reason?: string }> {
-  const authHeader = req.headers.get('x-agent-auth');
-  if (!authHeader) {
-    return { authorized: false, reason: 'Missing x-agent-auth header' };
-  }
-
-  let authData: { wallet?: string; signature?: string; message?: string };
-  try {
-    authData = JSON.parse(authHeader);
-  } catch {
-    return { authorized: false, reason: 'Invalid JSON in x-agent-auth header' };
-  }
-
-  const { wallet, signature, message } = authData;
-  if (!wallet || !signature || !message) {
-    return { authorized: false, reason: 'Missing wallet, signature, or message' };
-  }
-
-  // Message format: ADMIN_ANALYTICS:${timestamp}:${nonce}
-  const messageParts = message.split(':');
-  if (messageParts[0] !== 'ADMIN_ANALYTICS') {
-    return { authorized: false, reason: 'Invalid message prefix' };
-  }
-  const timestamp = parseInt(messageParts[1], 10);
-  if (isNaN(timestamp) || Date.now() - timestamp > 5 * 60 * 1000) {
-    return { authorized: false, reason: 'Signature expired' };
-  }
-  const nonce = messageParts[2];
-  if (!nonce) {
-    return { authorized: false, reason: 'Missing nonce' };
-  }
-
-  const isValid = await verifySignature({ client, address: wallet.toLowerCase(), signature, message });
-  if (!isValid) {
-    return { authorized: false, reason: 'Invalid signature' };
-  }
-
-  const nonceResult = await consumeNonce(supabaseAdmin, nonce);
-  if (!nonceResult.ok) {
-    return { authorized: false, reason: nonceResult.error || 'Nonce already used' };
-  }
-
-  // Double-check role in DB
-  const { data: profile } = await supabaseAdmin!
-    .from('profiles')
-    .select('role')
-    .eq('wallet_address', wallet.toLowerCase())
-    .maybeSingle();
-
-  if (!profile || profile.role !== 'admin') {
-    return { authorized: false, reason: 'Wallet is not an admin' };
-  }
-
-  return { authorized: true, wallet };
-}
+import { verifyAdminAuth } from '@/lib/admin-auth';
 
 /**
  * Fetch daily stats for the last N days.
@@ -121,15 +62,16 @@ async function getDailyStats(days: number): Promise<Array<{ date: string; deals:
 }
 
 export async function GET(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'verify-admin');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  const { authorized, reason } = await verifyAdminCaller(req);
+  const { authorized } = await verifyAdminAuth(req, { prefix: 'ADMIN_ANALYTICS' });
   if (!authorized) {
-    return NextResponse.json({ error: `Unauthorized: ${reason || 'Admin authentication required'}` }, { status: 403 });
+    // Uniform 403 — never reveals why auth failed
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
 
   try {

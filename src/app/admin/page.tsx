@@ -1,3 +1,5 @@
+import { buildAgentAuthHeader } from '@/lib/admin-signing';
+
 "use client";
 
 import React, { useState, useEffect } from "react";
@@ -85,14 +87,12 @@ export default function AdminDashboard() {
   const fetchDisputes = useCallback(async (query: string = "") => {
     setLoading(true);
     try {
-      const nonce = crypto.randomUUID();
-      const timestamp = Date.now();
-      const message = `KOVA_ADMIN_DISPUTES:${timestamp}:${nonce}`;
-      const signature = await account!.signMessage({ message });
-      const res = await fetch(`/api/admin/disputes?q=${encodeURIComponent(query)}`, {
+      const path = `/api/admin/disputes${query ? `?q=${encodeURIComponent(query)}` : ''}`;
+      const header = await buildAgentAuthHeader(account!, 'KOVA_ADMIN_DISPUTES', 'GET', path);
+      const res = await fetch(path, {
         method: "GET",
         headers: {
-          "x-agent-auth": JSON.stringify({ wallet: account!.address, signature, message }),
+          "x-agent-auth": header,
         },
       });
       if (res.ok) {
@@ -110,14 +110,12 @@ export default function AdminDashboard() {
     if (query.length < 3) { setSearchResults([]); return; }
     setIsSearching(true);
     try {
-      const nonce = crypto.randomUUID();
-      const timestamp = Date.now();
-      const message = `KOVA_ADMIN_DISPUTES:${timestamp}:${nonce}`;
-      const signature = await account!.signMessage({ message });
-      const res = await fetch(`/api/admin/disputes?q=${encodeURIComponent(query)}`, {
+      const path = `/api/admin/disputes?q=${encodeURIComponent(query)}`;
+      const header = await buildAgentAuthHeader(account!, 'KOVA_ADMIN_DISPUTES', 'GET', path);
+      const res = await fetch(path, {
         method: "GET",
         headers: {
-          "x-agent-auth": JSON.stringify({ wallet: account!.address, signature, message }),
+          "x-agent-auth": header,
         },
       });
       if (res.ok) {
@@ -150,20 +148,19 @@ export default function AdminDashboard() {
         const transaction = prepareContractCall({ contract, method: "resolveDispute", params: [BigInt(blockchainId), winnerAddress] });
         sendTransaction(transaction);
       } else {
-        const nonce = crypto.randomUUID();
-        const timestamp = Date.now();
-        const message = `KOVA_ADMIN_RESOLVE:${timestamp}:${nonce}`;
-        const signature = await account.signMessage({ message });
+        // SECURITY: signature is bound to the exact request body via the nonce
+        const body = JSON.stringify({
+          dealId: selectedDeal.id,
+          disputeId: selectedDeal.dispute_id ?? null,
+          status: winner === 'Buyer' ? 'Refunded' : 'Released',
+          adminNotes: `Resolved in favour of ${winner} via arbitration center`,
+          winnerId: winnerAddress,
+        });
+        const header = await buildAgentAuthHeader(account, 'KOVA_ADMIN_RESOLVE', 'POST', '/api/admin/resolve-dispute', body);
         const res = await fetch('/api/admin/resolve-dispute', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-agent-auth': JSON.stringify({ wallet: account.address, signature, message }) },
-          body: JSON.stringify({
-            dealId: selectedDeal.id,
-            disputeId: selectedDeal.dispute_id ?? null,
-            status: winner === 'Buyer' ? 'Refunded' : 'Released',
-            adminNotes: `Resolved in favour of ${winner} via arbitration center`,
-            winnerId: winnerAddress,
-          }),
+          headers: { 'Content-Type': 'application/json', 'x-agent-auth': header },
+          body,
         });
         const data = await res.json();
         if (!res.ok || !data.success) {

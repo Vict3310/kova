@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 /**
  * KOVA-Arbitrator AI Agent
  * ERC-8004 Registered Autonomous Escrow Resolution Agent
@@ -223,7 +225,7 @@ async function verifyAdminCaller(req: NextRequest): Promise<{ authorized: boolea
 export async function POST(req: NextRequest) {
   try {
     // ── 0. RATE LIMIT ─────────────────────────────────────────────────────
-    const clientIp = req.headers.get("x-forwarded-for")?.split(',')[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
+    const clientIp = getClientIp(req);
     const rateCheck = await checkRateLimit(clientIp, "arbitrate");
     if (!rateCheck.allowed) {
       return NextResponse.json(

@@ -33,7 +33,7 @@ const HEALTH_CHECK_INTERVAL_MS = 60000; // Check Redis health every 60s
 // ── Job Handlers ───────────────────────────────────────────────────────
 
 const jobHandlers: Record<JobType, (payload: JobPayload) => Promise<string>> = {
-  'deal.create': executeDealCreate,
+  'deal.create': (payload) => executeDealCreate(payload as Parameters<typeof executeDealCreate>[0]),
   'deal.resolve': executeDisputeResolve,
   'deal.refund': executeRefund,
   'deal.release': releaseFunds,

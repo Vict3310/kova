@@ -1,3 +1,5 @@
+import { buildAgentAuthHeader } from '@/lib/admin-signing';
+
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
@@ -153,11 +155,9 @@ export default function MonitoringPage() {
     setLoading(true);
     setError(null);
     try {
-      const nonce = crypto.randomUUID();
-      const message = `KOVA_ADMIN_METRICS:${Date.now()}:${nonce}`;
-      const signature = await account.signMessage({ message });
+      const header = await buildAgentAuthHeader(account, 'KOVA_ADMIN_METRICS', 'GET', '/api/admin/metrics');
       const res = await fetch('/api/admin/metrics', {
-        headers: { 'x-agent-auth': JSON.stringify({ wallet: account.address, signature, message }) },
+        headers: { 'x-agent-auth': header },
       });
       if (!res.ok) throw new Error((await res.json()).error || 'Failed');
       setMetrics(await res.json());

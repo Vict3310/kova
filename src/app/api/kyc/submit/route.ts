@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 /**
  * KYC Verification Endpoint
  *
@@ -37,7 +39,7 @@ interface KycResult {
  */
 export async function POST(req: NextRequest) {
     try {
-        const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+        const clientIp = getClientIp(req);
         const rateCheck = await checkRateLimit(clientIp, 'onboarding');
         if (!rateCheck.allowed) {
             return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });

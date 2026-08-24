@@ -1,3 +1,11 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { supabaseAdmin } from '@/lib/supabase';
+import { verifySignature } from 'thirdweb/auth';
+import { checkRateLimit } from '@/lib/rate-limit';
+import { consumeNonce, isSignedMessageExpired, parseSignedMessage } from '@/lib/security';
+import { client } from '@/lib/thirdweb';
+import { getClientIp } from '@/lib/request';
+
 /**
  * GDPR Data Retention & Purge Endpoint
  *
@@ -5,14 +13,9 @@
  * according to retention policies.
  *
  * Endpoints:
- *   POST /api/profile/gdpr-purge - Manual trigger (admin only)
+ *   PUT /api/profile/gdpr-purge - Manual trigger (admin only)
  *   POST /api/profile/erase - User-initiated data erasure (GDPR right to erasure)
  */
-import { NextRequest, NextResponse } from 'next/server';
-import { supabaseAdmin } from '@/lib/supabase';
-import { verifySignature } from 'thirdweb/auth';
-import { checkRateLimit } from '@/lib/rate-limit';
-import { consumeNonce, isSignedMessageExpired, parseSignedMessage } from '@/lib/security';
 
 /**
  * Admin-only: Manually trigger the bank details purge function.
@@ -22,11 +25,16 @@ import { consumeNonce, isSignedMessageExpired, parseSignedMessage } from '@/lib/
  * - Transaction logs kept 7 years (tax compliance)
  * - Feedback kept 2 years
  * - 30-day grace period before permanent deletion
- * GET /api/profile/gdpr-purge
+ * PUT /api/profile/gdpr-purge
+ *
+ * SECURITY: This is a state-changing operation, so it uses PUT (not GET).
+ * Auth header `x-admin-auth` is JSON: { wallet, signature, message }
+ * where message = "GDPR_PURGE:${timestamp}:${nonce}" — the nonce is
+ * consumed on use to prevent replay.
  */
-export async function GET(req: NextRequest) {
+export async function PUT(req: NextRequest) {
     try {
-        const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+        const clientIp = getClientIp(req);
         const rateCheck = await checkRateLimit(clientIp, 'default');
         if (!rateCheck.allowed) {
             return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
@@ -43,10 +51,18 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: 'Missing auth data' }, { status: 400 });
         }
 
-        // Verify message freshness and consume the nonce
-        const parsed = parseSignedMessage(message);
-        if (!parsed?.nonce || !parsed.timestamp || isSignedMessageExpired(parsed.timestamp)) {
+        // Message format: GDPR_PURGE:${timestamp}:${nonce}
+        const messageParts = String(message).split(':');
+        if (messageParts[0] !== 'GDPR_PURGE') {
+            return NextResponse.json({ error: 'Invalid message format' }, { status: 400 });
+        }
+        const timestamp = parseInt(messageParts[1], 10);
+        if (isNaN(timestamp) || Date.now() - timestamp > 5 * 60 * 1000) {
             return NextResponse.json({ error: 'Signature expired' }, { status: 401 });
+        }
+        const nonce = messageParts[2];
+        if (!nonce) {
+            return NextResponse.json({ error: 'Missing nonce' }, { status: 400 });
         }
 
         // Verify signature
@@ -55,7 +71,8 @@ export async function GET(req: NextRequest) {
             return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
         }
 
-        const nonceResult = await consumeNonce(supabaseAdmin, parsed.nonce);
+        // Nonce replay protection
+        const nonceResult = await consumeNonce(supabaseAdmin, nonce);
         if (!nonceResult.ok) {
             return NextResponse.json({ error: nonceResult.error || 'Nonce already used. Please try again.' }, { status: nonceResult.duplicate ? 400 : 500 });
         }
@@ -107,7 +124,7 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
     try {
-        const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+        const clientIp = getClientIp(req);
         const rateCheck = await checkRateLimit(clientIp, 'onboarding');
         if (!rateCheck.allowed) {
             return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
@@ -125,7 +142,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'Signature expired' }, { status: 401 });
         }
 
-        const isValid = await verifySignature({ address: wallet, signature, message });
+        const isValid = await verifySignature({ client, address: wallet, signature, message });
         if (!isValid) {
             return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
         }

@@ -11,6 +11,7 @@
     "worker": "ts-node --esm scripts/worker.ts",
     "db:indexes": "node scripts/create-indexes.mjs",
     "test:security": "node tests/security.test.cjs && node tests/fail-safe.test.cjs",
+    "test:e2e": "node tests/e2e-smoke.mjs",
     "security:check": "npx ts-node --transpile-only --compiler-options '{\"module\":\"esnext\",\"moduleResolution\":\"bundler\"}' scripts/security-check.ts"
   },
   "dependencies": {

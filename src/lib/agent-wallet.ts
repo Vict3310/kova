@@ -11,6 +11,7 @@ import { createThirdwebClient, getContract, prepareContractCall, sendTransaction
 import { privateKeyToAccount } from "thirdweb/wallets";
 import { celo } from "thirdweb/chains";
 import { SAFETRADE_CONTRACT_ADDRESS, SAFETRADE_ABI } from "@/lib/contracts";
+import { decryptAgentKeyFromKms } from "@/lib/kms-agent-key";
 
 // P2.8: Audit logging for agent wallet operations
 // Logs all agent wallet operations (success/failure) to the database for compliance
@@ -28,7 +29,7 @@ const GAS_MULTIPLIER = 1.5; // 50% buffer over estimated gas
  * P2.8: Every success and failure is recorded so operations can be traced.
  */
 async function logAgentWalletOperation(
-  operation: "resolveDispute" | "autoRefund",
+  operation: "resolveDispute" | "autoRefund" | "releaseFunds" | "createDeal",
   dealId: number,
   status: "success" | "failure",
   details: Record<string, unknown>
@@ -59,9 +60,19 @@ function getAgentClient() {
   return createThirdwebClient({ secretKey });
 }
 
-function getAgentAccount() {
+async function getAgentAccount() {
   const client = getAgentClient();
   const privateKey = process.env.AGENT_WALLET_PRIVATE_KEY;
+  // PRODUCTION POLICY: plaintext private keys in environment variables are
+  // FAIL-CLOSED in production. Operators must either:
+  //   a) use KMS envelope encryption (AGENT_WALLET_KMS_ENABLED=true + ciphertext blob), or
+  //   b) explicitly acknowledge the risk with ALLOW_PLAINTEXT_AGENT_KEY=true.
+  if (process.env.NODE_ENV === 'production' && process.env.AGENT_WALLET_KMS_ENABLED === 'true') {
+    // KMS mode: decrypt the key at use-time from the ciphertext blob.
+    const kmsHex = await decryptAgentKeyFromKms();
+    return privateKeyToAccount({ client, privateKey: `0x${kmsHex}` as `0x${string}` });
+  }
+
   if (!privateKey) throw new Error("AGENT_WALLET_PRIVATE_KEY is not set");
 
   // Validate format: must be 64 hex chars, optionally prefixed with 0x
@@ -73,17 +84,20 @@ function getAgentAccount() {
     );
   }
 
-  // PRODUCTION WARNING: If running in production without KMS, warn loudly
   if (process.env.NODE_ENV === 'production') {
-    const kmsEnabled = process.env.AGENT_WALLET_KMS_ENABLED === 'true';
-    if (!kmsEnabled) {
-      console.warn(
-        "⚠️  SECURITY WARNING: Agent wallet private key is loaded from plaintext environment " +
-        "variable in production. This is insecure — use AWS KMS, HashiCorp Vault, or equivalent " +
-        "to manage the key. Consider setting AGENT_WALLET_KMS_ENABLED=true and using " +
-        "AGENT_WALLET_KMS_KEY_ID to reference a KMS-managed key."
+    const explicitlyAllowed = process.env.ALLOW_PLAINTEXT_AGENT_KEY === 'true';
+    if (!explicitlyAllowed) {
+      throw new Error(
+        "SECURITY: refusing to load AGENT_WALLET_PRIVATE_KEY from a plaintext environment variable " +
+        "in production. Use KMS envelope encryption (set AGENT_WALLET_KMS_ENABLED=true and provide " +
+        "AGENT_WALLET_KMS_CIPHERTEXT_BLOB — see src/lib/kms-agent-key.ts), or set " +
+        "ALLOW_PLAINTEXT_AGENT_KEY=true to explicitly accept the risk."
       );
     }
+    console.warn(
+      "⚠️  SECURITY WARNING: Agent wallet private key loaded from plaintext environment variable in production " +
+      "(ALLOW_PLAINTEXT_AGENT_KEY=true). Migrate to KMS as soon as possible."
+    );
   }
 
   return privateKeyToAccount({ client, privateKey: `0x${cleanKey}` as `0x${string}` });
@@ -97,7 +111,7 @@ async function estimateGasWithLimit(contract: ReturnType<typeof getContract>, tr
   try {
     const estimated = await estimateGas({
       transaction,
-      account: getAgentAccount(),
+      account: await getAgentAccount(),
     });
 
     const gasWithBuffer = estimated * BigInt(GAS_MULTIPLIER * 100) / BigInt(100);
@@ -128,7 +142,7 @@ export async function executeAgentResolution(
   winnerAddress: string
 ): Promise<{ txHash: string; gasEstimated: bigint }> {
   const client = getAgentClient();
-  const account = getAgentAccount();
+  const account = await getAgentAccount();
 
   const contract = getContract({
     client,
@@ -189,7 +203,7 @@ export async function executeRefund(
   blockchainDealId: number
 ): Promise<{ txHash: string; gasEstimated: bigint }> {
   const client = getAgentClient();
-  const account = getAgentAccount();
+  const account = await getAgentAccount();
 
   const contract = getContract({
     client,
@@ -239,11 +253,74 @@ export async function executeRefund(
 // These wrappers bridge agent-wallet operations to the job-queue interface.
 
 /**
- * Job handler for deal.create — placeholder for on-chain deal creation.
- * Returns txHash string to match JobQueue handler signature.
+ * Job handler for deal.create — executes on-chain deal creation via the
+ * agent wallet. `createDeal(vendor, itemHash)` is payable: the tx value is
+ * the escrow amount in wei, supplied by the caller.
  */
-export async function executeDealCreate(_payload: { dealId: number; contractAddress: string; chain: 'celo' }): Promise<string> {
-  throw new Error('executeDealCreate: on-chain deal creation not yet implemented');
+export async function executeDealCreate(payload: {
+  dealId: number;
+  contractAddress: string;
+  chain: 'celo';
+  vendorAddress: string;
+  itemHash: `0x${string}`;      // bytes32 hash of the item description
+  amountWei: string;            // escrow amount in wei (as decimal string)
+}): Promise<string> {
+  const { vendorAddress, itemHash, amountWei } = payload;
+  if (!vendorAddress || !/^0x[a-fA-F0-9]{40}$/.test(vendorAddress)) {
+    throw new Error('executeDealCreate: vendorAddress (0x…40 hex) is required');
+  }
+  if (!itemHash || !/^0x[a-fA-F0-9]{64}$/i.test(itemHash)) {
+    throw new Error('executeDealCreate: itemHash (bytes32) is required');
+  }
+  if (!amountWei || !/^\d+$/.test(amountWei) || BigInt(amountWei) <= 0n) {
+    throw new Error('executeDealCreate: amountWei (positive decimal string) is required');
+  }
+
+  const client = getAgentClient();
+  const account = await getAgentAccount();
+
+  const contract = getContract({
+    client,
+    address: SAFETRADE_CONTRACT_ADDRESS,
+    chain: AGENT_CHAIN,
+    abi: SAFETRADE_ABI,
+  });
+
+  const transaction = prepareContractCall({
+    contract,
+    method: "createDeal",
+    params: [vendorAddress as `0x${string}`, itemHash],
+    value: BigInt(amountWei),
+  });
+
+  const gasLimit = await estimateGasWithLimit(contract, transaction);
+
+  const transactionWithGas = prepareContractCall({
+    contract,
+    method: "createDeal",
+    params: [vendorAddress as `0x${string}`, itemHash],
+    value: BigInt(amountWei),
+    gas: gasLimit,
+  });
+
+  try {
+    const result = await sendTransaction({ transaction: transactionWithGas, account });
+    await logAgentWalletOperation("createDeal", payload.dealId, "success", {
+      tx_hash: result.transactionHash,
+      vendor: vendorAddress,
+      amount_wei: amountWei,
+      gas_estimated: gasLimit.toString(),
+    });
+    return result.transactionHash;
+  } catch (err: unknown) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    await logAgentWalletOperation("createDeal", payload.dealId, "failure", {
+      error: errorMessage,
+      vendor: vendorAddress,
+      amount_wei: amountWei,
+    });
+    throw err;
+  }
 }
 
 /**
@@ -268,9 +345,49 @@ export async function executeRefundJob(payload: { dealId: number; contractAddres
 }
 
 /**
- * Job handler for deal.release — placeholder for on-chain fund release.
- * Returns txHash string to match JobQueue handler signature.
+ * Job handler for deal.release — executes on-chain fund release via the
+ * agent wallet. The escrow contract enforces its own authorization for
+ * releaseFunds(dealId); the agent wallet must be an authorized releaser.
  */
-export async function releaseFunds(_payload: { dealId: number; contractAddress: string; chain: 'celo' }): Promise<string> {
-  throw new Error('releaseFunds: on-chain fund release not yet implemented');
+export async function releaseFunds(payload: { dealId: number; contractAddress: string; chain: 'celo' }): Promise<string> {
+  const client = getAgentClient();
+  const account = await getAgentAccount();
+
+  const contract = getContract({
+    client,
+    address: SAFETRADE_CONTRACT_ADDRESS,
+    chain: AGENT_CHAIN,
+    abi: SAFETRADE_ABI,
+  });
+
+  const transaction = prepareContractCall({
+    contract,
+    method: "releaseFunds",
+    params: [BigInt(payload.dealId)],
+  });
+
+  const gasLimit = await estimateGasWithLimit(contract, transaction);
+
+  const transactionWithGas = prepareContractCall({
+    contract,
+    method: "releaseFunds",
+    params: [BigInt(payload.dealId)],
+    gas: gasLimit,
+  });
+
+  try {
+    const result = await sendTransaction({ transaction: transactionWithGas, account });
+    await logAgentWalletOperation("releaseFunds", payload.dealId, "success", {
+      tx_hash: result.transactionHash,
+      gas_estimated: gasLimit.toString(),
+    });
+    return result.transactionHash;
+  } catch (err: unknown) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    await logAgentWalletOperation("releaseFunds", payload.dealId, "failure", {
+      error: errorMessage,
+      gas_estimated: gasLimit.toString(),
+    });
+    throw err;
+  }
 }

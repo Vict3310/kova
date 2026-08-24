@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySignature } from "thirdweb/auth";
 import { supabaseAdmin } from '@/lib/supabase';
@@ -10,7 +12,7 @@ import { assertDealTransition } from '@/lib/escrow';
 export async function POST(req: NextRequest) {
   try {
     // ── 0. RATE LIMIT (by IP for the initial check, then re-check by wallet after parse) ──
-    const clientIp = req.headers.get("x-forwarded-for")?.split(',')[0]?.trim() || req.headers.get("x-real-ip") || "unknown";
+const clientIp = getClientIp(req);
     const ipRateCheck = await checkRateLimit(clientIp, "release");
     if (!ipRateCheck.allowed) {
       return NextResponse.json(

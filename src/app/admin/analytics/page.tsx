@@ -1,3 +1,5 @@
+import { buildAgentAuthHeader } from '@/lib/admin-signing';
+
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
@@ -215,15 +217,12 @@ export default function AnalyticsPage() {
     setLoading(true);
     setError(null);
     try {
-      const timestamp = Date.now();
-      const nonce = crypto.randomUUID();
-      const message = `ADMIN_ANALYTICS:${timestamp}:${nonce}`;
-      const signature = await account.signMessage({ message });
+      const header = await buildAgentAuthHeader(account, "ADMIN_ANALYTICS", "GET", "/api/admin/analytics");
       const res = await fetch("/api/admin/analytics", {
         method: "GET",
         headers: {
           "Content-Type": "application/json",
-          "x-agent-auth": JSON.stringify({ wallet: account.address, signature, message }),
+          "x-agent-auth": header,
         },
       });
       const json: AnalyticsResponse = await res.json();

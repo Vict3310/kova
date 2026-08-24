@@ -1,52 +1,19 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
-import { verifySignature } from 'thirdweb/auth';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkRateLimit } from '@/lib/rate-limit';
-import { consumeNonce } from '@/lib/security';
 import { sanitizeSearchPattern } from '@/lib/escrow';
-import { client } from '@/lib/thirdweb';
-
-async function verifyAdminCaller(req: NextRequest): Promise<boolean> {
-  const authHeader = req.headers.get('x-agent-auth');
-  if (!authHeader) return false;
-
-  let authData: { wallet?: string; signature?: string; message?: string };
-  try { authData = JSON.parse(authHeader); } catch { return false; }
-
-  const { wallet, signature, message } = authData;
-  if (!wallet || !signature || !message) return false;
-
-  // Message format: KOVA_ADMIN_DISPUTES:${timestamp}:${nonce}
-  const parts = message.split(':');
-  if (parts[0] !== 'KOVA_ADMIN_DISPUTES') return false;
-  const ts = parseInt(parts[1], 10);
-  if (isNaN(ts) || Date.now() - ts > 5 * 60 * 1000) return false;
-  const nonce = parts.slice(2).join(':');
-  if (!nonce) return false;
-
-  const isValid = await verifySignature({ client, address: wallet, signature, message });
-  if (!isValid) return false;
-
-  const nonceResult = await consumeNonce(supabaseAdmin, nonce);
-  if (!nonceResult.ok) return false;
-
-  const { data: profile } = await supabaseAdmin!
-    .from('profiles')
-    .select('role')
-    .eq('wallet_address', wallet.toLowerCase())
-    .maybeSingle();
-
-  return profile?.role === 'admin';
-}
+import { verifyAdminAuth } from '@/lib/admin-auth';
 
 export async function GET(req: NextRequest) {
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  const clientIp = getClientIp(req);
   const rateCheck = await checkRateLimit(clientIp, 'admin-metrics');
   if (!rateCheck.allowed) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  const authorized = await verifyAdminCaller(req);
+  const { authorized } = await verifyAdminAuth(req, { prefix: 'KOVA_ADMIN_DISPUTES' });
   if (!authorized) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }

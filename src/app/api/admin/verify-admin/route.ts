@@ -1,3 +1,5 @@
+import { getClientIp } from '@/lib/request';
+
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySignature } from "thirdweb/auth";
 import { supabaseAdmin } from '@/lib/supabase';
@@ -12,7 +14,7 @@ const MULTISIG_ENABLED = process.env.MULTISIG_ENABLED === 'true';
 export async function POST(req: NextRequest) {
   try {
     // ── RATE LIMIT ──────────────────────────────────────────────────────
-    const clientIp = req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || "unknown";
+    const clientIp = getClientIp(req);
     const rateCheck = await checkRateLimit(clientIp, "verify-admin");
     if (!rateCheck.allowed) {
       return NextResponse.json({ error: "Rate limit exceeded. Try again later." }, { status: 429 });
@@ -20,22 +22,24 @@ export async function POST(req: NextRequest) {
 
     const { wallet, signature, message } = await req.json();
 
+    // SECURITY: uniform rejection responses — never reveal WHICH check failed
+    // (prevents attackers from probing valid admin wallets / message formats).
     if (!wallet || !signature || !message) {
-      return NextResponse.json({ error: 'Missing authentication data' }, { status: 400 });
+      return NextResponse.json({ isAdmin: false, error: 'Unauthorized' }, { status: 403 });
     }
 
     // Enforce message format: ADMIN_LOGIN:${timestamp}:${nonce}
     const messageParts = message.split(":");
     if (messageParts[0] !== "ADMIN_LOGIN") {
-      return NextResponse.json({ error: 'Invalid message format' }, { status: 400 });
+      return NextResponse.json({ isAdmin: false, error: 'Unauthorized' }, { status: 403 });
     }
     const timestamp = parseInt(messageParts[1], 10);
     if (isNaN(timestamp) || Date.now() - timestamp > 5 * 60 * 1000) {
-      return NextResponse.json({ error: 'Signature expired' }, { status: 401 });
+      return NextResponse.json({ isAdmin: false, error: 'Unauthorized' }, { status: 403 });
     }
     const nonce = messageParts[2];
     if (!nonce) {
-      return NextResponse.json({ error: 'Missing nonce' }, { status: 400 });
+      return NextResponse.json({ isAdmin: false, error: 'Unauthorized' }, { status: 403 });
     }
 
     let isAdmin = false;
@@ -64,8 +68,8 @@ export async function POST(req: NextRequest) {
       }
     } else {
       // 1. LEGACY HARDCODED WALLET AUDIT (fallback for non-multisig setups)
-      if (wallet.toLowerCase() !== ADMIN_WALLET) {
-        return NextResponse.json({ isAdmin: false, error: 'Unauthorized address' }, { status: 403 });
+      if (!ADMIN_WALLET || wallet.toLowerCase() !== ADMIN_WALLET) {
+        return NextResponse.json({ isAdmin: false, error: 'Unauthorized' }, { status: 403 });
       }
 
       // 2. CRYPTOGRAPHIC SIGNATURE CHECK
@@ -77,7 +81,7 @@ export async function POST(req: NextRequest) {
       });
 
       if (!isValidSignature) {
-        return NextResponse.json({ isAdmin: false, error: 'Invalid signature' }, { status: 401 });
+        return NextResponse.json({ isAdmin: false, error: 'Unauthorized' }, { status: 403 });
       }
 
       // 3. DATABASE PROFILE ROLE AUDIT: Verify role = 'admin' in Supabase Postgres layer
@@ -93,17 +97,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (!isAdmin) {
-      return NextResponse.json({
-        isAdmin: false,
-        error: MULTISIG_ENABLED
-          ? 'Access denied: Valid multisig signature required'
-          : 'Access Denied: Authorized role required'
-      }, { status: 403 });
+      // Uniform rejection — no detail about which layer failed
+      return NextResponse.json({ isAdmin: false, error: 'Unauthorized' }, { status: 403 });
     }
 
     const nonceResult = await consumeNonce(supabaseAdmin, nonce);
     if (!nonceResult.ok) {
-      return NextResponse.json({ isAdmin: false, error: nonceResult.error || 'Nonce already used' }, { status: 400 });
+      return NextResponse.json({ isAdmin: false, error: 'Unauthorized' }, { status: 403 });
     }
 
     return NextResponse.json({
