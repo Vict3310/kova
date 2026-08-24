@@ -283,9 +283,9 @@ export default function LandingPage() {
         </button>
 
         {/* Atmospheric blurs (animated mesh) */}
-        <div className="pointer-events-none absolute -right-20 sm:-right-40 top-0 h-[520px] sm:h-[720px] w-[520px] sm:w-[720px] rounded-full opacity-60 blur-3xl mesh-blob"
+        <div className="pointer-events-none absolute -left-20 sm:-left-40 top-0 h-[520px] sm:h-[720px] w-[520px] sm:w-[720px] rounded-full opacity-60 blur-3xl mesh-blob"
           style={{ background: "radial-gradient(circle at 55% 45%, rgba(227,74,50,0.45), rgba(240,120,70,0.25) 40%, rgba(244,245,245,0) 70%)" }} />
-        <div className="pointer-events-none absolute -left-40 -top-20 h-[640px] w-[640px] rounded-full opacity-50 blur-3xl mesh-blob-slow"
+        <div className="pointer-events-none absolute -right-40 -top-20 h-[640px] w-[640px] rounded-full opacity-50 blur-3xl mesh-blob-slow"
           style={{ background: "radial-gradient(circle at 50% 50%, rgba(227,74,50,0.30), rgba(240,150,90,0.18) 45%, rgba(244,245,245,0) 72%)" }} />
 
         {/* HERO CONTENT */}

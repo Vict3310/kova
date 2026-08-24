@@ -331,7 +331,8 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
       {/* ================= MAIN CONTENT ================= */}
       {children}
 
-      {/* ================= FOOTER ================= */}
+      {/* ================= FOOTER (landing routes only) ================= */}
+      {!hideGlobalNav && (
       <footer className="bg-[#F4F5F5] py-16 px-6 border-t border-black/5 mt-auto">
         <div className="max-w-[1440px] mx-auto flex flex-col md:flex-row justify-between items-center gap-6">
           <div className="text-center md:text-left">
@@ -350,6 +351,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
           </div>
         </div>
       </footer>
+      )}
 
       {/* ================= FEEDBACK MODAL ================= */}
       <AnimatePresence>
